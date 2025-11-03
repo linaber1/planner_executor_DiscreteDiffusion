@@ -30,10 +30,10 @@ learning_rate = 5e-4
 weight_decay = 0.001
 warmup_steps = 300
 save_steps = 100000
-output_dir = f"/l/users/abdulrahman.mahmoud/heakl/PTS/checkpoints/{run_name}"
+output_dir = f"/PATH/{run_name}"
 eval_size_per_type = 10
 os.makedirs(output_dir, exist_ok=True)
-ds_root = "/l/users/abdulrahman.mahmoud/heakl/PTS/cached_datasets"
+ds_root = "/PATH/cached_datasets"
 cached_train_data_path = f"{ds_root}/train_data_{os.path.basename(model_id)}"
 cached_eval_data_path = f"{ds_root}/eval_data_{os.path.basename(model_id)}"
 
@@ -53,15 +53,15 @@ else:
             answers.append(d["answer"])
             latents.append(d["latents"])
             plans.append(d["plan"])
-            ds_types.append(d["dataset"])
+            ds_types.append(d["dataset"]) # "arc_easy" or ""arc_challenge
     print(f"Loaded {len(questions)} samples from {len(data_files)} files.")
 
-    data = []
-    eval_data = {}
+    data = [] # training data
+    eval_data = {} # evaluation data
     repeated, skipped, total = 0, 0, 0
     split_pattern = "<|start_header_id|>assistant<|end_header_id|>\n\n"
     for question, answer, latent, plan, ds_type in tqdm(zip(questions, answers, latents, plans, ds_types), desc="Preparing data"):
-        question = "".join([latent_token]*128) + question
+        question = "".join([latent_token]*128) + question # we concatenate the latent tokens at the beginning of the question for prompt
         conversations = [
             {"role": "user", "content": question},
             {"role": "assistant", "content": answer},
@@ -71,11 +71,11 @@ else:
         prompt += split_pattern
         latent = latent.astype(np.float16, copy=False)
         sample = {"prompt": prompt, "completion": completion, "ds_type": ds_type, "latents": latent}
-        if len(eval_data.get(ds_type, [])) < eval_size_per_type:
+        if len(eval_data.get(ds_type, [])) < eval_size_per_type: #if not enough eval samples of "arc_easy" or "arc_challenge"
             eval_data[ds_type] = eval_data.get(ds_type, [])
             eval_data[ds_type].append(sample)
         else:
-            data.append(sample)
+            data.append(sample) #add to training data
 
     features = Features({
         "prompt": Value("string"),
@@ -83,14 +83,17 @@ else:
         "ds_type": Value("string"),
         "latents": Array2D(shape=(128, 4096), dtype="float16"),
     })
-    def to_sharded_dataset(rows, features, shard_size=128):
+
+
+    def to_sharded_dataset(rows, features, shard_size=128): #to avoid Out of memory errors, we shard the dataset when creating it
         shards = []
         for i in tqdm(range(0, len(rows), shard_size), desc="Sharing data"):
             shard = rows[i:i+shard_size]
             for s in shard:
                 s["latents"] = s["latents"].astype(np.float16, copy=False)
             shards.append(Dataset.from_list(shard, features=features))
-        return concatenate_datasets(shards) if len(shards) > 1 else shards[0]
+        return concatenate_datasets(shards) if len(shards) > 1 else shards[0] # merge all shards into one large Dataset
+    
     del raw_data, questions, answers, latents, plans, ds_types
     eval_data = [item for sublist in eval_data.values() for item in sublist]
     eval_data  = Dataset.from_list(eval_data, features=features)
