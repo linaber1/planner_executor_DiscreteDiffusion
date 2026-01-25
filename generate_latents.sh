@@ -4,7 +4,7 @@ conda activate .heakl
 module load nvidia/cuda/11.8
 
 set -a
-source .env
+source .venv
 set +a
 
 export CUDA_VISIBLE_DEVICES=1

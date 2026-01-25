@@ -45,6 +45,9 @@ model = LLaDAModelLM.from_pretrained(
     trust_remote_code=True, 
     torch_dtype=torch.bfloat16, 
 ).to("cuda").eval()
+
+
+
 tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
 
 def add_gumbel_noise(logits, temperature):
@@ -197,21 +200,22 @@ def parse_args():
 def main():
     args = parse_args()
     print(f"Loading {args.dataset} ...")
+    dataset = None
     ds_cache = os.path.join("/PATH/cached_datasets", args.dataset)
     if os.path.exists(ds_cache):
         dataset = load_from_disk(ds_cache)
     if args.dataset == "arc_easy":
-        if not dataset:
+        if dataset is None:
             dataset = load_dataset("allenai/ai2_arc", "ARC-Easy", split="test")
         process_func = prepare_arc_sample
         prefix = ARC_QUESTION_POSTFIX
     elif args.dataset == "arc_challenge":
-        if not dataset:
+        if dataset is None:
             dataset = load_dataset("allenai/ai2_arc", "ARC-Challenge", split="test")
         process_func = prepare_arc_sample
         prefix = ARC_QUESTION_POSTFIX
     elif "dart" in args.dataset:
-        if not dataset:
+        if dataset is None:
             dataset = load_dataset("hkust-nlp/dart-math-pool-math", split="train")
         level = int(args.dataset.split("-")[-1])
         dataset = dataset.filter(
@@ -220,7 +224,7 @@ def main():
         process_func = prepare_dart_sample
         prefix = DART_QUESTION_PREFIX
     elif "gsm8k" in args.dataset:
-        if not dataset:
+        if dataset is None:
             dataset = load_dataset("gsm8k", "main", split="test")
         process_func = prepare_gsm8k_sample
         prefix = ""

@@ -22,3 +22,10 @@ rouge-score
 torch==2.7.0
 torchvision==0.22.0
 torchaudio==2.7.0
+
+
+#conda create -n planner_exec_fix python=3.11
+#conda activate planner_exec_fix
+#conda install pytorch torchvision torchaudio pytorch-cuda=12.1 -c pytorch -c nvidia
+# install other deps from your repo (prefer conda-forge where possible)
+#pip install -r requirements.txt
