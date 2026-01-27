@@ -5,9 +5,12 @@ diffusion:
   max_new_tokens: 128
 
 llm:
-  model_id: "/l/users/abdulrahman.mahmoud/heakl/PTS/checkpoints/llama3b-pixart-4bs-2grad-35klatents-lora/final_merged"
+  #model_id: "/l/users/abdulrahman.mahmoud/heakl/PTS/checkpoints/llama3b-pixart-4bs-2grad-35klatents-lora/final_merged"
+  model_id: "/home/berrayan/planner/planner_executor_DiscreteDiffusion/models/pts-lora/final_merged"
+  #model_id: "ahmedheakl/pts-lora/checkpoint-4340"
   max_new_tokens: 256
-  do_sample: false
+  do_sample: true
+  temperature: 0.6
 
 runtime:
   output_dir: "outputs"

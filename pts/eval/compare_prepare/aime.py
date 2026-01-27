@@ -1,111 +1,149 @@
+import re
+from typing import Optional
+from typing import Optional
+
+
 PROMPT_TEMPLATE = "Problem: {question}\nAnswer:\n"
 #-----------------------------------------------------------------------
 # For AIME 25
 def prepare_aime_sample(item: dict) -> dict:
-    question = item["Question"]
-    answer = item["Answer"]
-    input_text = PROMPT_TEMPLATE.format(question=question)
+    #question = item["Question"]
+    #answer = item["Answer"]
+    problem = item["problem"].strip()
+    answer = str(item["answer"]).strip()
+    answer = normalize_answer(answer)
+    input_text = PROMPT_TEMPLATE.format(question=problem)
     return {"input": input_text, "correct": answer}
 
 
 
 
+# this is to extract answer in \boxed{}
+def extract_answer(text: str) -> Optional[str]:
+    boxes = re.findall(r"\\boxed\{([^}]*)\}", text)
+    if boxes:
+        content = boxes[-1]
+        number = re.search(r"[-+]?\d+(?:\.\d+)?", content)
+        return number.group(0) if number else content.strip()
+
+    numbers = re.findall(r"[-+]?\d+(?:\.\d+)?", text)
+    if numbers:
+        return numbers[-1]
+    return None
+
+
+
+def normalize_answer(ans: Optional[str]) -> Optional[str]:
+    if ans is None:
+        return None
+    return ans.strip().lower()
+
+
 
 def compare_answers_aime(predicted: str, correct: str) -> float:
-    # methods
-    def _remove_boxed(s):
-        if "\\boxed " in s:
-            left = "\\boxed "
-            assert s[: len(left)] == left
-            return s[len(left) :]
+    pred = normalize_answer(extract_answer(predicted))
+    try:
+        pred_int = int(pred)
+        correct_int = int(correct)
+        ok = (pred_int == correct_int)
+    except (ValueError, TypeError):  # Catch both ValueError and TypeError
+        ok = False
 
-        left = "\\boxed{"
+    return 1.0 if ok else 0.0
 
-        assert s[: len(left)] == left
-        assert s[-1] == "}"
 
-        return s[len(left) : -1]
+# def compare_answers_aime(predicted: str, correct: str) -> float:
+#     # methods
+#     def _remove_boxed(s):
+#         if "\\boxed " in s:
+#             left = "\\boxed "
+#             assert s[: len(left)] == left
+#             return s[len(left) :]
+
+#         left = "\\boxed{"
+
+#         assert s[: len(left)] == left
+#         assert s[-1] == "}"
+
+#         return s[len(left) : -1]
     
-    
-    
-    
-    #------------------------
-    def _last_boxed_only_string(string):
-        idx = string.rfind("\\boxed")
-        if "\\boxed " in string:
-            return "\\boxed " + string.split("\\boxed ")[-1].split("$")[0]
-        if idx < 0:
-            idx = string.rfind("\\fbox")
-            if idx < 0:
-                return None
+#     #------------------------
+#     def _last_boxed_only_string(string):
+#         idx = string.rfind("\\boxed")
+#         if "\\boxed " in string:
+#             return "\\boxed " + string.split("\\boxed ")[-1].split("$")[0]
+#         if idx < 0:
+#             idx = string.rfind("\\fbox")
+#             if idx < 0:
+#                 return None
 
-        i = idx
-        right_brace_idx = None
-        num_left_braces_open = 0
-        while i < len(string):
-            if string[i] == "{":
-                num_left_braces_open += 1
-            if string[i] == "}":
-                num_left_braces_open -= 1
-                if num_left_braces_open == 0:
-                    right_brace_idx = i
-                    break
-            i += 1
+#         i = idx
+#         right_brace_idx = None
+#         num_left_braces_open = 0
+#         while i < len(string):
+#             if string[i] == "{":
+#                 num_left_braces_open += 1
+#             if string[i] == "}":
+#                 num_left_braces_open -= 1
+#                 if num_left_braces_open == 0:
+#                     right_brace_idx = i
+#                     break
+#             i += 1
 
-        if right_brace_idx is None:
-            retval = None
-        else:
-            retval = string[idx : right_brace_idx + 1]
+#         if right_brace_idx is None:
+#             retval = None
+#         else:
+#             retval = string[idx : right_brace_idx + 1]
 
-        return retval
+#         return retval
  
     
-     #------------------------
+#      #------------------------
      
-     #CLEANING OF PREDICTED OUTPUT
+#      #CLEANING OF PREDICTED OUTPUT
     
-    # Try to extract answer from $...$ format first
-    indices = [pos for pos, char in enumerate(predicted) if char == "$"]
-    if len(indices) <= 1:
-        answer = predicted # take the whole predicted answer
-    else:
-        answer = predicted[indices[0] + 1 : indices[-1]] #extract substring $...$
+#     # Try to extract answer from $...$ format first
+#     indices = [pos for pos, char in enumerate(predicted) if char == "$"]
+#     if len(indices) <= 1:
+#         answer = predicted # take the whole predicted answer
+#     else:
+#         answer = predicted[indices[0] + 1 : indices[-1]] #extract substring $...$
     
-     # Extract from \\boxed{} if present
-    boxed_answer = _last_boxed_only_string(predicted)
-    if boxed_answer is not None:
-        try:
-            boxed_content = _remove_boxed(boxed_answer)
-            if boxed_content is not None:
-                answer = boxed_content
-        except (AssertionError, IndexError):
-            pass
+#      # Extract from \\boxed{} if present
+#     boxed_answer = _last_boxed_only_string(predicted)
+#     if boxed_answer is not None:
+#         try:
+#             boxed_content = _remove_boxed(boxed_answer)
+#             if boxed_content is not None:
+#                 answer = boxed_content
+#         except (AssertionError, IndexError):
+#             pass
 
 
-    # COMPARING
+#     # COMPARING
     
     
-    def _is_equiv(str1, str2, verbose=False):
-        if str1 is None and str2 is None:
-            print("WARNING: Both None")
-            return True
-        if str1 is None or str2 is None:
-            return False
+#     def _is_equiv(str1, str2, verbose=False):
+#         if str1 is None and str2 is None:
+#             print("WARNING: Both None")
+#             return True
+#         if str1 is None or str2 is None:
+#             return False
 
-        try:
-            ss1 = strip_string(str1)
-            ss2 = strip_string(str2)
-            if verbose:
-                print(ss1, ss2)
-            return ss1 == ss2
-        except Exception:
-            return str1 == str2
+#         try:
+#             ss1 = strip_string(str1)
+#             ss2 = strip_string(str2)
+#             if verbose:
+#                 print(ss1, ss2)
+#             return ss1 == ss2
+#         except Exception:
+#             return str1 == str2
 
     
-    if _is_equiv(answer, correct):
-        return 1.0
-    else :
-        return 0.0
+#     if _is_equiv(answer, correct):
+#         return 1.0
+#     else :
+#         return 0.0
         
         
         

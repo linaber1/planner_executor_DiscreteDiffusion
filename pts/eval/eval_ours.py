@@ -171,18 +171,29 @@ def worker_evaluate_dual(
     compare_func=compare_answers_mcq,
     postfix=MCQ_QUESTION_POSTFIX,
 ):
+   
     torch.cuda.set_device(rank)
+    
     pipeline = PTSPipeline.from_yaml(configs)
+    print("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
     local_results = []
+    
     for i, sample in enumerate(tqdm(samples, desc=f"[GPU {rank}] Answer")):
+        
         user_prompt = sample["input"]
         llm_input = user_prompt + postfix
         diffusion_input = DIFFUSION_HTNTS_TEMPLATE.format(question=user_prompt)
+        print("========================================")
         out = pipeline.generate_dual(llm_input, diffusion_input, with_latents=True)
+        
+        print(f"[DEBUG] Generated answer: '{out['answer']}'")
+        print(f"[DEBUG] Ground truth: '{sample['correct']}'")
+        is_correct = compare_func(out["answer"], sample["correct"])
+        print(f"[DEBUG] Is correct: {is_correct}")
         print(out["answer"])
         local_results.append(
             {
-                "is_correct": compare_func(out["answer"], sample["correct"]),
+                "is_correct": is_correct,
                 "question": user_prompt,
                 "predicted_answer": out["answer"],
                 "predicted_plan": out["plan"],
@@ -200,7 +211,7 @@ def parse_args():
     parser.add_argument("--config", default="configs/default.yaml")
     parser.add_argument("--dataset", default="arc_easy")
     parser.add_argument("--num_samples", type=int, default=10)
-    parser.add_argument("--ds_cache", type=str, default="/l/users/abdulrahman.mahmoud/heakl/cached_datasets")
+    parser.add_argument("--ds_cache", type=str, default="/home/berrayan/cached_datasets")
     parser.add_argument("--name_architecture", choices=Pipelines.all_architectures())
     args = parser.parse_args()
     return args
@@ -259,11 +270,17 @@ def main():
         process_func = prepare_mmlu_sample
         compare_func = compare_answers_mcq
         prefix = MCQ_QUESTION_POSTFIX
-    elif "aime" in args.dataset :
+    elif "aime2025" in args.dataset :
         if not dataset :
-            dataset = load_dataset("gneubig/aime-1983-2024", split='train')
+            dataset = load_dataset("yentinglin/aime_2025", split='train')
             dataset.save_to_disk(cache_path)
-
+        process_func = prepare_aime_sample
+        compare_func = compare_answers_aime
+        prefix = " "
+    elif "aime2024" in args.dataset :
+        if not dataset :
+            dataset = load_dataset("HuggingFaceH4/aime_2024", split='train')
+            dataset.save_to_disk(cache_path)
         process_func = prepare_aime_sample
         compare_func = compare_answers_aime
         prefix = " "
@@ -307,6 +324,7 @@ def main():
         p.join()
 
     all_results = []
+
     for rank in range(world_size):
         all_results.extend(return_dict[rank])
 
@@ -337,5 +355,6 @@ def main():
 
 
 if __name__ == "__main__":
+
     mp.set_start_method("spawn", force=True)
     sys.exit(main())

@@ -359,9 +359,16 @@ def main():
         process_func = prepare_mmlu_sample
         compare_func = compare_answers_mcq
         prefix = MCQ_QUESTION_POSTFIX
-    elif "aime" in args.dataset :
+    elif "aime2025" in args.dataset :
         if not dataset :
-            dataset = load_dataset("gneubig/aime-1983-2024", split='train')
+            dataset = load_dataset("yentinglin/aime_2025", split='train')
+            dataset.save_to_disk(cache_path)
+        process_func = prepare_aime_sample
+        compare_func = compare_answers_aime
+        prefix = " "
+    elif "aime2024" in args.dataset :
+        if not dataset :
+            dataset = load_dataset("HuggingFaceH4/aime_2024", split='train')
             dataset.save_to_disk(cache_path)
         process_func = prepare_aime_sample
         compare_func = compare_answers_aime

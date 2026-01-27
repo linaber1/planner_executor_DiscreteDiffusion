@@ -61,7 +61,7 @@ else:
     repeated, skipped, total = 0, 0, 0
     split_pattern = "<|start_header_id|>assistant<|end_header_id|>\n\n"
     for question, answer, latent, plan, ds_type in tqdm(zip(questions, answers, latents, plans, ds_types), desc="Preparing data"):
-        question = "".join([latent_token]*128) + question # we concatenate the latent tokens at the beginning of the question for prompt
+        question = "Given these hints : \n".join([latent_token]*128) + question # we concatenate the latent tokens at the beginning of the question for prompt
         conversations = [
             {"role": "user", "content": question},
             {"role": "assistant", "content": answer},
@@ -129,12 +129,12 @@ training_args = SFTConfig(
     report_to="wandb",
     prediction_loss_only=False,
 )
-# for p in model.model.parameters():
-#     p.requires_grad = False
-# for p in model.latents_projector.parameters():
-#     p.requires_grad = True
-# for p in model.lm_head.parameters():
-#     p.requires_grad = False
+for p in model.model.parameters():
+    p.requires_grad = False
+for p in model.latents_projector.parameters():
+    p.requires_grad = True
+for p in model.lm_head.parameters():
+    p.requires_grad = False
 
 # stat = []
 # for i, (name, p) in enumerate(model.named_parameters()):

@@ -193,6 +193,8 @@ def parse_args():
     parser.add_argument("--remasking", type=str, default="low_confidence")
     parser.add_argument("--dataset", type=str, choices=dataset_names, default="arc_easy")
     parser.add_argument("--num_samples", type=int, default=-1)
+    parser.add_argument("--start_index", type=int, default=0)
+    parser.add_argument("--output_suffix", type=str, default="")
     args = parser.parse_args()
     return args
 
@@ -229,10 +231,25 @@ def main():
         process_func = prepare_gsm8k_sample
         prefix = ""
     if args.num_samples > 0:
-        num_samples = min(args.num_samples, len(dataset))
-        dataset = dataset.select(range(num_samples))
-    latent_dataset = []
-    for d in tqdm(dataset, desc=f"Processing {args.dataset}"):
+        start = max(args.start_index, 0)
+        end = min(start + args.num_samples, len(dataset))
+        dataset = dataset.select(range(start, end))
+    
+    # Prepare output directory and filename
+    output_dir = "outputs/train_5x"
+    os.makedirs(output_dir, exist_ok=True)
+    time_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    suffix = f"_{args.output_suffix}" if args.output_suffix else ""
+    base_output_path = f"{output_dir}/{args.dataset}_{time_stamp}{suffix}"
+    
+    # Check if there are existing partial files to resume from
+    existing_files = sorted([f for f in os.listdir(output_dir) if f.startswith(f"{args.dataset}_{time_stamp}{suffix}_sample_")])
+    start_idx = len(existing_files)
+    
+    if start_idx > 0:
+        print(f"Found {start_idx} existing samples. Resuming from sample {start_idx}...")
+    
+    for idx, d in enumerate(tqdm(dataset, desc=f"Processing {args.dataset}"), start=start_idx):
         sample = process_func(d)
         prompt = sample["input"]
         hints_prompt = DIFFUSION_HTNTS_TEMPLATE.format(question=prompt)
@@ -246,7 +263,7 @@ def main():
             remasking=args.remasking
         )
         latents = latents.cpu().to(dtype=torch.float16).numpy()
-        latent_dataset.append({
+        latent_sample = {
             "prompt": sample['input'] + prefix,
             "question": sample["input"],
             "latents": latents,
@@ -263,13 +280,23 @@ def main():
                 "cfg_scale": args.cfg_scale,
                 "remasking": args.remasking
             }
-        })
+        }
         
-    output_dir = "outputs/train_5x"
-    os.makedirs(output_dir, exist_ok=True)
-    time_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    outputs_path = f"{output_dir}/{args.dataset}_{time_stamp}_latents.npy"
-    np.save(outputs_path, latent_dataset)
+        # Save each sample individually
+        sample_path = f"{base_output_path}_sample_{idx:05d}.npy"
+        np.save(sample_path, latent_sample)
+    
+    # After all samples are processed, merge them into a single file
+    print(f"Merging all samples into final file...")
+    all_samples = []
+    for idx in range(len(dataset)):
+        sample_path = f"{base_output_path}_sample_{idx:05d}.npy"
+        if os.path.exists(sample_path):
+            all_samples.append(np.load(sample_path, allow_pickle=True).item())
+    
+    final_output_path = f"{base_output_path}_latents.npy"
+    np.save(final_output_path, all_samples)
+    print(f"Saved final merged file to {final_output_path}")
 
 
 if __name__ == "__main__":

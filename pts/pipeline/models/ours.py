@@ -4,7 +4,9 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 import torch
 import torch.nn.functional as F
 import numpy as np
+import os
 from .modeling_llada import LLaDAModelLM
+from torch import nn
 
 
 def add_gumbel_noise(logits, temperature):
@@ -104,9 +106,43 @@ class OurDualModel:
         ).to("cuda").eval()
         self.llm_tokenizer = AutoTokenizer.from_pretrained(llm_id, use_fast=True)
         self.llm_model = AutoModelForCausalLM.from_pretrained(
-            llm_id, 
-            torch_dtype=torch.bfloat16, 
-        ).to("cuda").eval()
+            llm_id,
+            torch_dtype=torch.bfloat16,
+            device_map="auto",
+        ).eval()
+        # Latents projector: 4096 -> bottleneck -> hidden_size
+        # Load from the training checkpoint (before merge) which has the trained projector
+        hidden_size = self.llm_model.config.hidden_size
+        self.bottleneck_dim = 1024
+        self.latents_projector = nn.Sequential(
+            nn.Linear(4096, self.bottleneck_dim),
+            nn.GELU(approximate="tanh"),
+            nn.Linear(self.bottleneck_dim, hidden_size),
+        ).to("cuda").to(torch.bfloat16)
+        
+        # Try to load trained projector from checkpoint
+        import json
+        checkpoint_path = "models/pts-lora/checkpoint-4340"
+        config_path = f"{checkpoint_path}/config.json"
+        if os.path.exists(config_path):
+            try:
+                # Load the full training checkpoint model to get the projector
+                from transformers import AutoModel
+                ckpt_model = AutoModel.from_pretrained(
+                    checkpoint_path,
+                    torch_dtype=torch.bfloat16,
+                    device_map="cpu",
+                    trust_remote_code=True
+                )
+                if hasattr(ckpt_model, 'latents_projector'):
+                    print("[INFO] Loading trained latents_projector from checkpoint-4340")
+                    self.latents_projector.load_state_dict(ckpt_model.latents_projector.state_dict())
+                else:
+                    print("[WARNING] Checkpoint does not have latents_projector")
+            except Exception as e:
+                print(f"[WARNING] Could not load projector from checkpoint: {e}")
+        else:
+            print("[WARNING] Checkpoint not found; using randomly initialized projector")
 
     def generate_plan(self, prompt: str, **kwargs) -> Dict:
         print(f"Generating Plan for {prompt}")
@@ -132,36 +168,45 @@ class OurDualModel:
     def generate_answer(self, user_prompt: str, latents=None, system_prompt=None, **kwargs) -> Dict:
         print(f"{user_prompt}\n{'='*50}")
         messages = []
-        if system_prompt: 
-            messages += [{"role": "system", "content": system_prompt}]
+        # Explicitly set empty system message to override tokenizer's default
+        messages += [{"role": "system", "content": ""}]
         messages += [{"role": "user", "content": user_prompt}]
-        latent_token = "<|reserved_special_token_3|>"
         prompt = self.llm_tokenizer.apply_chat_template(
             messages,
             add_generation_prompt=True,
             tokenize=False,
         )
-        if latents is not None:
-            prompt = latent_token * 128 + prompt
-            latents = latents.to("cuda")
-        inputs = self.llm_tokenizer(
+        print(f"[DEBUG] Prompt:\n{prompt}\n[DEBUG ENDDDDDD]")
+        # Tokenize prompt
+        tokenized = self.llm_tokenizer(
             prompt,
             return_tensors="pt",
         ).to("cuda")
-        input_len = inputs["input_ids"].shape[-1]
-        kwargs = {}
+        input_ids = tokenized["input_ids"]
+        input_len = input_ids.shape[-1]
+        # Build inputs_embeds by concatenating projected latents (if provided) before text embeddings
+        input_embeds = self.llm_model.get_input_embeddings()(input_ids)
+        attention_mask = torch.ones((input_embeds.shape[0], input_embeds.shape[1]), dtype=torch.long, device=input_embeds.device)
         if latents is not None:
-            kwargs['latents'] = latents
+            latents = latents.to(input_embeds.device).to(input_embeds.dtype)
+            latents_proj = self.latents_projector(latents)
+            input_embeds = torch.cat([latents_proj, input_embeds], dim=1)
+            lat_mask = torch.ones((attention_mask.shape[0], latents_proj.shape[1]), dtype=torch.long, device=attention_mask.device)
+            attention_mask = torch.cat([lat_mask, attention_mask], dim=1)
         with torch.no_grad():
             outputs = self.llm_model.generate(
-                **inputs,
+                inputs_embeds=input_embeds,
+                attention_mask=attention_mask,
                 max_new_tokens=self.max_new_tokens,
                 temperature=self.temperature,
                 do_sample=self.do_sample,
                 pad_token_id=self.llm_tokenizer.eos_token_id,
-                **kwargs
             )
-
+        # When using inputs_embeds, outputs contains only the generated token IDs
+        # The input embeddings (latents + prompt) are NOT in the output sequence
+        # So we decode from input_len onwards (the text prompt tokens are repeated in output)
+        # Actually, generate() returns the full sequence including the prompt tokens
+        # We need to skip only the original prompt tokens (not latents, as they have no token IDs)
         generated_text = self.llm_tokenizer.decode(outputs[0][input_len:], skip_special_tokens=True)
 
         return {
